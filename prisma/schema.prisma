@@ -1,0 +1,203 @@
+// Prisma Schema para QA Intelligent Service
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Extensión pgvector (debe ejecutarse manualmente: CREATE EXTENSION IF NOT EXISTS vector;)
+
+model Epic {
+  id          String   @id @default(uuid())
+  jiraKey     String   @unique
+  title       String
+  description String?  @db.Text
+  embedding   String?  // Vector almacenado como string, se manejará con Prisma Raw
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tasks JiraTask[]
+}
+
+model JiraTask {
+  id          String   @id @default(uuid())
+  epicId      String
+  jiraKey     String   @unique
+  title       String
+  description String?  @db.Text
+  status      String
+  embedding   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  epic      Epic        @relation(fields: [epicId], references: [id], onDelete: Cascade)
+  testCases TestCase[]
+}
+
+model TestCase {
+  id             String    @id @default(uuid())
+  jiraTaskId     String
+  title          String
+  gherkinContent String    @db.Text
+  scenarioType   String    // happy_path, edge_case, negative
+  embedding      String?
+  confidenceScore Float?   @default(0.5) @db.Decimal(3, 2)
+  priorityScore  Float?    @default(0.5) @db.Decimal(3, 2)
+  feedbackCount  Int       @default(0)
+  accepted       Boolean?  @default(false)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  jiraTask       JiraTask           @relation(fields: [jiraTaskId], references: [id], onDelete: Cascade)
+  scenarios      TestScenario[]
+  feedback       TestCaseFeedback[]
+
+  @@index([confidenceScore])
+  @@index([priorityScore])
+  @@index([jiraTaskId])
+}
+
+model TestScenario {
+  id              String   @id @default(uuid())
+  testCaseId      String
+  scenarioName    String
+  steps           String   @db.Text
+  expectedResult  String   @db.Text
+  createdAt       DateTime @default(now())
+
+  testCase TestCase @relation(fields: [testCaseId], references: [id], onDelete: Cascade)
+}
+
+model ProjectKnowledge {
+  id             String   @id @default(uuid())
+  projectId      String
+  knowledgeType  String   // feature, component, flow, pattern
+  content        String   @db.Text
+  embedding      String?
+  metadata       Json?
+  relevanceScore Float?   @db.Decimal(3, 2)
+  createdAt      DateTime @default(now())
+
+  @@index([projectId])
+  @@index([knowledgeType])
+}
+
+model Feature {
+  id          String   @id @default(uuid())
+  projectId   String
+  name        String
+  description String?  @db.Text
+  codePaths   String[] // Array de rutas de código
+  embedding   String?
+  createdAt   DateTime @default(now())
+
+  @@index([projectId])
+}
+
+model CodeAnalysis {
+  id             String   @id @default(uuid())
+  repositoryId   String
+  filePath       String
+  fileHash       String   @db.VarChar(64)
+  coverageData   Json?
+  criticalPoints Json?
+  complexityScore Int?
+  riskScore      Float?   @db.Decimal(3, 2)
+  lastAnalyzedAt DateTime @default(now())
+  createdAt      DateTime @default(now())
+
+  @@unique([repositoryId, filePath])
+  @@index([fileHash])
+  @@index([riskScore])
+  @@index([repositoryId])
+}
+
+model CoverageReport {
+  id                String   @id @default(uuid())
+  projectId         String
+  epicId            String?
+  coveragePercentage Float?  @db.Decimal(5, 2)
+  uncoveredAreas    Json?
+  riskAnalysis      Json?
+  trendData         Json?
+  createdAt         DateTime @default(now())
+
+  @@index([projectId])
+  @@index([epicId])
+}
+
+model LearningSession {
+  id          String   @id @default(uuid())
+  sessionType String
+  inputData   Json?
+  outputData  Json?
+  feedback    Json?
+  promptUsed  String?  @db.Text
+  modelVersion String?
+  successRate Float?   @db.Decimal(3, 2)
+  createdAt   DateTime @default(now())
+
+  @@index([sessionType])
+  @@index([createdAt])
+}
+
+model KnowledgePattern {
+  id            String   @id @default(uuid())
+  patternType   String
+  patternData   Json?
+  frequency     Int      @default(1)
+  successRate   Float?   @db.Decimal(3, 2)
+  exampleCaseIds String[] // Array de IDs de casos de ejemplo
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([patternType])
+}
+
+model TestCaseFeedback {
+  id                    String   @id @default(uuid())
+  testCaseId            String
+  feedbackType          String   // accepted, rejected, improved
+  feedbackText          String?  @db.Text
+  suggestedImprovements Json?
+  rating                Int?     // 1-5
+  createdAt             DateTime @default(now())
+
+  testCase TestCase @relation(fields: [testCaseId], references: [id], onDelete: Cascade)
+
+  @@index([testCaseId])
+  @@index([feedbackType])
+  @@index([createdAt])
+}
+
+model Sprint {
+  id              String   @id @default(uuid())
+  name            String
+  startDate       DateTime
+  endDate         DateTime
+  goal            String?  @db.Text
+  plannedPoints   Int      @default(0)
+  completedPoints Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([startDate])
+  @@index([endDate])
+}
+
+model Webhook {
+  id        String   @id @default(uuid())
+  event     String
+  url       String   @db.Text
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([event, url])
+  @@index([event])
+  @@index([active])
+}
+
